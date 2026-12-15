@@ -130,6 +130,19 @@ NCNN 不同构建方式对比（同一设备）：
 | 仅 OpenMP | ~155 ms | OpenMP 已带来明显收益 |
 | Vulkan + OpenMP | ~139 ms 中位数 | 再降约 15%–20%，但小于预期 |
 
+动态库 + 无 Vulkan 复测（`libncnn.so`）：
+
+| 模型集 | 三个测试手势 | 平均总耗时 |
+|---|---|---:|
+| float 动态库 | Victory 失败，其余正确 | ~181 ms |
+| int8 mixed v2 | **Victory / Pointing_Up / Thumb_Up 全部正确** | **~115 ms** |
+| int8 full | Victory 失败，其余正确 | ~42 ms |
+
+INT8 量化细节、校准集和已知问题见
+[docs/ncnn_int8_quantization.md](docs/ncnn_int8_quantization.md)。当前 INT8 误差
+的一个主要原因是校准集不够丰富；补充更多样化校准图后需要重新生成 `.table`
+并复测。
+
 > 说明：Android 端每 30 帧采样一次，样本量有限；数值会随设备、温度、
 > 手型和多手数量波动。多手时 NCNN Vulkan 曾出现单帧 343 ms 的样本。
 
@@ -175,6 +188,9 @@ NCNN 不同构建方式对比（同一设备）：
 模型会在 CMake 配置阶段由 `generate_embedded_models.py` 打包进
 `libhand_gesture.so`。模型转换思路见
 [docs/model_conversion.md](docs/model_conversion.md)。
+
+仓库默认提供 float 模型；NCNN INT8 量化流程、校准集要求与当前误差说明见
+[docs/ncnn_int8_quantization.md](docs/ncnn_int8_quantization.md)。
 
 ## License
 
