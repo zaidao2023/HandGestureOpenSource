@@ -1,0 +1,10 @@
+7767517
+8 8
+Input            hand_embedding           0 1 hand_embedding
+MemoryData       TFLITE2ONNX_Reshape_model_1/batch_normalization_1/batchnorm/mul 0 1 TFLITE2ONNX_Reshape_model_1/batch_normalization_1/batchnorm/mul 0=128
+MemoryData       TFLITE2ONNX_Reshape_model_1/batch_normalization_1/batchnorm/sub 0 1 TFLITE2ONNX_Reshape_model_1/batch_normalization_1/batchnorm/sub 0=128
+BinaryOp         model_1/batch_normalization_1/batchnorm/mul_1 2 1 hand_embedding TFLITE2ONNX_Reshape_model_1/batch_normalization_1/batchnorm/mul model_1/batch_normalization_1/batchnorm/mul_1 0=2
+BinaryOp         TFLITE2ONNX_FAF_model_1/re_lu_1/Relu;model_1/batch_normalization_1/batchnorm/add_1 2 1 model_1/batch_normalization_1/batchnorm/mul_1 TFLITE2ONNX_Reshape_model_1/batch_normalization_1/batchnorm/sub TFLITE2ONNX_FAF_model_1/re_lu_1/Relu;model_1/batch_normalization_1/batchnorm/add_1 0=0
+ReLU             model_1/re_lu_1/Relu;model_1/batch_normalization_1/batchnorm/add_1 1 1 TFLITE2ONNX_FAF_model_1/re_lu_1/Relu;model_1/batch_normalization_1/batchnorm/add_1 model_1/re_lu_1/Relu;model_1/batch_normalization_1/batchnorm/add_1
+InnerProduct     model_1/new_classifier/MatMul;model_1/new_classifier/BiasAdd 1 1 model_1/re_lu_1/Relu;model_1/batch_normalization_1/batchnorm/add_1 model_1/new_classifier/MatMul;model_1/new_classifier/BiasAdd 0=8 1=1 2=1024
+Softmax          Identity                 1 1 model_1/new_classifier/MatMul;model_1/new_classifier/BiasAdd Identity 0=-2 1=1

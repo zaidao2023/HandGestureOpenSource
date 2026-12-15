@@ -1,0 +1,181 @@
+# Hand Gesture Android / On-Device Inference Benchmark
+
+一个面向学习和端侧性能对比的手势识别项目：单摄像头输入，运行
+`手掌检测 -> 21 点手部关键点 -> 手势嵌入 -> 手势分类` 四模型管线，
+支持 **ONNX Runtime / NCNN / MNN** 三种推理后端，并实时显示整条管线耗时。
+
+
+## 模型示例
+
+下图是 3 个测试手势分别用 ONNX Runtime / NCNN / MNN 三种后端跑出的预测叠加图：
+
+![三后端预测对比](docs/images/pred_grid.png)
+
+- 行：Victory、Pointing_Up、Thumb_Up
+- 列：ONNX Runtime、NCNN、MNN
+- 画面内容：手掌框、21 点手部关键点、骨架、手势标签和耗时
+
+单张预测图见 `docs/images/pred_<backend>_<gesture>.png`。
+
+## 功能
+
+- MediaPipe BlazePalm 风格手掌检测：轴对齐 SSD 框 + 7 个手掌关键点 + 派生旋转角
+- 旋转感知 ROI 裁剪，输入 224×224 手部关键点模型
+- 21 点手部关键点、骨架绘制、手势分类（8 类）
+- ONNX Runtime / NCNN / MNN 编译期后端切换
+- NCNN 可选 Vulkan + OpenMP 构建
+- 模型以 C++ 数组嵌入 `libhand_gesture.so`，App 无需额外模型文件
+- 屏幕实时显示总耗时和 4 个模型的分段耗时
+
+## 目录结构
+
+```
+HandGestureOpenSource/
+├── core/                  # 手势识别核心库
+│   ├── include/
+│   └── src/
+├── models/                # 三套模型：onnx / ncnn / mnn
+├── android/
+│   ├── app/               # Android App（仅手势识别）
+│   ├── CMakeLists.txt     # 核心库 + JNI 构建
+│   ├── hand_gesture_jni.cpp
+│   └── build_android.sh   # 一键构建指定后端 APK
+├── tools/
+│   ├── prepare_android_sdks.sh
+│   └── android_benchmark.sh
+├── docs/
+│   ├── backend_benchmark.md
+│   └── model_conversion.md
+├── LICENSE
+└── README.md
+```
+
+## 环境准备
+
+需要：
+
+- Android NDK r30（或兼容版本）
+- Android SDK / Gradle
+- Python 3（用于把模型生成为 C++ 头文件）
+- 三种推理 SDK 中的至少一种：
+  - MNN：`include/ + android/armv8/lib/libMNN.a`
+  - NCNN：Android arm64 静态库 SDK（可含 Vulkan + OpenMP）
+  - ONNX Runtime：Android AAR 或 `include/ + lib/libonnxruntime.so`
+
+可用环境变量覆盖路径：
+
+```bash
+export ANDROID_NDK=/path/to/android-ndk-r30
+export MNN_ANDROID_ROOT=/path/to/mnn
+export NCNN_ANDROID_ROOT=/path/to/ncnn-sdk
+export ORT_ANDROID_ROOT=/path/to/onnxruntime-sdk
+```
+
+Android Studio 会自动生成 `android/local.properties`（`local.properties` 已加入
+`.gitignore`）；命令行构建时如果 Gradle 找不到 SDK，请手动创建该文件。
+
+NCNN Vulkan + OpenMP 可参考 `tools/prepare_android_sdks.sh` 构建。
+
+## 构建与运行
+
+在 `android/` 目录下：
+
+```bash
+# MNN
+./build_android.sh mnn
+
+# NCNN
+./build_android.sh ncnn
+
+# ONNX Runtime
+./build_android.sh onnx
+```
+
+产物：
+
+```
+android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+安装：
+
+```bash
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+打开 App：
+
+1. 授予摄像头权限；
+2. 点击 **“手势: 关”** 切换为 **“手势: 开”**；
+3. 手掌放入前置摄像头画面；
+4. 左上角显示 `手势 xx.x ms | palm ... lm ... emb ... cls ...`，画面显示手掌框、21 点关键点和骨架。
+
+## 推理耗时对比
+
+### Android 真机：整条手势管线总耗时
+
+同一台 Android 设备、手势开启、无其他算法负载、单手在画面中测得：
+
+| 后端 | 中位数 | 均值 | 范围/样本 | 说明 |
+|---|---:|---:|---|---|
+| MNN | ~44 ms | ~42 ms | 25.7–51.5 ms，约 8 个采样点 | 当前最快，库体积小 |
+| ONNX Runtime | ~63 ms | ~62 ms | 55.2–66.6 ms，约 6 个采样点 | 约为 MNN 的 1.5 倍 |
+| NCNN Vulkan + OpenMP | ~139 ms | ~132 ms | 101.0–204.6 ms，约 6 个单手采样点 | 小模型下仍慢于 MNN/ONNX；多手时还会明显变慢 |
+
+NCNN 不同构建方式对比（同一设备）：
+
+| NCNN 构建 | 单手总耗时 | 说明 |
+|---|---:|---|
+| 关闭 Vulkan / OpenMP | ~180–187 ms | 基线 |
+| 仅 OpenMP | ~155 ms | OpenMP 已带来明显收益 |
+| Vulkan + OpenMP | ~139 ms 中位数 | 再降约 15%–20%，但小于预期 |
+
+> 说明：Android 端每 30 帧采样一次，样本量有限；数值会随设备、温度、
+> 手型和多手数量波动。多手时 NCNN Vulkan 曾出现单帧 343 ms 的样本。
+
+### PC 参考：4 个模型的分段耗时
+
+以下为 Windows PC 上的单模型参考耗时（非 Android 真机），用于理解
+各后端在四个模型上的相对开销：
+
+| 后端 | palm | landmark | embedder | classifier | 合计 |
+|---|---:|---:|---:|---:|---:|
+| MNN | 9.21 ms | 8.56 ms | 0.09 ms | 0.00 ms | ~17.9 ms |
+| ONNX Runtime | 14.24 ms | 10.16 ms | 0.24 ms | 0.02 ms | ~24.7 ms |
+| NCNN | 12.69 ms | 12.60 ms | 0.15 ms | 0.01 ms | ~25.5 ms |
+
+### 一致性与体积
+
+- 三个后端在 Victory / Pointing_Up / Thumb_Up 上的分类分数基本一致
+  （Victory 约 0.9305–0.9311），差异量级约 1e-3。
+- 旋转感知 ROI、水平手修正、8 类手势标签均与后端无关。
+- 库体积参考（含嵌入模型）：
+  - MNN：`libhand_gesture.so` 约 2.3 MB
+  - NCNN Vulkan + OpenMP：约 27 MB（静态包含 Vulkan/glslang/OpenMP）
+  - ONNX：`libhand_gesture.so` 约 0.35 MB + `libonnxruntime.so` 约 35 MB
+
+复现方法见 [docs/backend_benchmark.md](docs/backend_benchmark.md)。
+
+## 模型
+
+本项目使用的四个模型来自 **Google MediaPipe 官方模型**：
+
+- 手掌检测：MediaPipe BlazePalm / palm detection
+- 手部关键点：MediaPipe hand landmark
+- 手势嵌入与分类：MediaPipe Gesture Recognizer 的 embedder / classifier
+
+模型原始版权归 Google / MediaPipe 所有，使用与再分发需遵守其原始许可。
+
+`models/` 下已包含由这些官方模型转换/打包出的三套格式：
+
+- `onnx/`：4 个 `.onnx`
+- `ncnn/`：4 组 `.param + .bin`
+- `mnn/`：4 个 `.mnn`
+
+模型会在 CMake 配置阶段由 `generate_embedded_models.py` 打包进
+`libhand_gesture.so`。模型转换思路见
+[docs/model_conversion.md](docs/model_conversion.md)。
+
+## License
+
+MIT，见 [LICENSE](LICENSE)。

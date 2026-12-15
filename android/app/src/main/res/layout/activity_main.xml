@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.example.handgesture.PreviewCanvasView
+        android:id="@+id/previewCanvas"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <TextView
+        android:id="@+id/handText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="80dp"
+        android:text=""
+        android:textColor="#00E5FF"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:shadowColor="#000000"
+        android:shadowRadius="4" />
+
+    <Button
+        android:id="@+id/gestureButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="24dp"
+        android:text="手势: 关"
+        android:textColor="#FFFFFF"
+        android:backgroundTint="#CCE65100"
+        android:paddingHorizontal="20dp" />
+
+    <Button
+        android:id="@+id/camButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="24dp"
+        android:text="切换摄像头"
+        android:textColor="#FFFFFF"
+        android:backgroundTint="#CC00897B"
+        android:paddingHorizontal="20dp" />
+</FrameLayout>
