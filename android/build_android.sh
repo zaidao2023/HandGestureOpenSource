@@ -27,6 +27,23 @@ cmake --build "$BUILD" -j "${JOBS:-8}"
 cmake --install "$BUILD"
 cp "$OUT/lib/"*.so "$JNI_DIR/"
 
+# TVM backend: pre-compiled model .so files ship as APK assets and are copied
+# to the app cache directory at runtime (see MainActivity.kt).
+if [[ "$BACKEND" == "tvm" ]]; then
+  ASSETS_DIR="$ROOT/app/src/main/assets/tvm"
+  mkdir -p "$ASSETS_DIR"
+  rm -f "$ASSETS_DIR/"*.so
+  cp "$ROOT/../models/tvm/"*.so "$ASSETS_DIR/"
+  echo "TVM model assets: $ASSETS_DIR"
+elif [[ "$BACKEND" == "tvm019" ]]; then
+  # TVM v0.19：每个模型一个目录（graph.json / params.bin / <name>.so）
+  ASSETS_DIR="$ROOT/app/src/main/assets/tvm019"
+  mkdir -p "$ASSETS_DIR"
+  rm -rf "$ASSETS_DIR"/*
+  cp -r "$ROOT/../models/tvm-v019/"* "$ASSETS_DIR/"
+  echo "TVM v0.19 model assets: $ASSETS_DIR"
+fi
+
 if [[ "${SKIP_GRADLE:-0}" == "1" ]]; then
   echo "Native library ready: $JNI_DIR"
   exit 0

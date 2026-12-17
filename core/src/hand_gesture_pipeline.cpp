@@ -9,6 +9,11 @@ std::string ModelPath(const std::string& dir, const char* base) {
     return dir + base + ".param";
 #elif defined(HG_USE_MNN)
     return dir + base + ".mnn";
+#elif defined(HG_USE_TVM)
+    return dir + base + ".so";
+#elif defined(HG_USE_TVM019)
+    // TVM v0.19 的每个模型是一个目录（graph.json/params.bin/<name>.so）
+    return dir + base;
 #else
     return dir + base + ".onnx";
 #endif

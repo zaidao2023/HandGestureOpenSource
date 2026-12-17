@@ -189,6 +189,20 @@ Java_com_example_handgesture_HandGestureNative_nativeProcess(JNIEnv* env, jobjec
     buf[o++] = (jfloat)frame.timing.classifier_ms;
     buf[o++] = (jfloat)timingTotal;
 
+    // 调试验证用：定期输出分段耗时；检测到手势时输出标签与分数。
+    static int sFrameCount = 0;
+    if (sFrameCount < 3 || (sFrameCount % 300) == 0) {
+        LOGI("frame %d palms=%d marks=%d results=%d | palm=%.1f lm=%.1f emb=%.1f cls=%.1f total=%.1f ms",
+             sFrameCount, frame.num_palms, frame.num_marks, frame.num_results,
+             frame.timing.palm_ms, frame.timing.landmark_ms,
+             frame.timing.embedder_ms, frame.timing.classifier_ms, timingTotal);
+    }
+    if (nr > 0 && frame.num_results > 0) {
+        LOGI("gesture label=%s score=%.4f", frame.results[0].label,
+             frame.results[0].score);
+    }
+    sFrameCount++;
+
     jfloatArray out = env->NewFloatArray(total);
     env->SetFloatArrayRegion(out, 0, total, buf.data());
     return out;

@@ -2,7 +2,8 @@
 
 一个面向学习和端侧性能对比的手势识别项目：单摄像头输入，运行
 `手掌检测 -> 21 点手部关键点 -> 手势嵌入 -> 手势分类` 四模型管线，
-支持 **ONNX Runtime / NCNN / MNN** 三种推理后端，并实时显示整条管线耗时。
+支持 **ONNX Runtime / NCNN / MNN / TVM** 四种推理后端（编译期切换），
+并实时显示整条管线耗时。
 
 
 ## 模型示例
@@ -61,6 +62,8 @@ HandGestureOpenSource/
   - MNN：`include/ + android/armv8/lib/libMNN.a`
   - NCNN：Android arm64 静态库 SDK（可含 Vulkan + OpenMP）
   - ONNX Runtime：Android AAR 或 `include/ + lib/libonnxruntime.so`
+- TVM 后端额外需要：一份用 LLVM 构建的 tvm-tirx TVM 检出（提供运行时
+  源码），以及 NDK 交叉编译工具链；模型需先由其编译脚本产出。
 
 可用环境变量覆盖路径：
 
@@ -69,12 +72,29 @@ export ANDROID_NDK=/path/to/android-ndk-r30
 export MNN_ANDROID_ROOT=/path/to/mnn
 export NCNN_ANDROID_ROOT=/path/to/ncnn-sdk
 export ORT_ANDROID_ROOT=/path/to/onnxruntime-sdk
+# TVM 后端用（CMake cache 变量）：
+# TVM_ROOT=/path/to/tvm-checkout
 ```
 
 Android Studio 会自动生成 `android/local.properties`（`local.properties` 已加入
 `.gitignore`）；命令行构建时如果 Gradle 找不到 SDK，请手动创建该文件。
 
 NCNN Vulkan + OpenMP 可参考 `tools/prepare_android_sdks.sh` 构建。
+
+**TVM 后端**的完整准备、模型编译、真机部署与排错流程，见
+[`docs/tvm_android_deployment/`](docs/tvm_android_deployment/) 系列文档：
+
+| 文档 | 内容 |
+|---|---|
+| [00_overview.md](docs/tvm_android_deployment/00_overview.md) | 全局导览：部署原理、与现有后端对比、设计取舍 |
+| [01_environment.md](docs/tvm_android_deployment/01_environment.md) | 环境准备（子模块、LLVM 构建、NDK 工具链、踩坑记录） |
+| [02_model_compilation.md](docs/tvm_android_deployment/02_model_compilation.md) | main/tirx 模型编译脚本与预处理 |
+| [03_backend_implementation.md](docs/tvm_android_deployment/03_backend_implementation.md) | main/tirx C++ 后端实现与接入 |
+| [04_verification.md](docs/tvm_android_deployment/04_verification.md) | 构建、真机验证、性能优化（含 TIR 并行） |
+| [05_v019_backend.md](docs/tvm_android_deployment/05_v019_backend.md) | v0.19（Relay + GraphRuntime + NHWC）后端实测 |
+| [06_scripts_and_commands.md](docs/tvm_android_deployment/06_scripts_and_commands.md) | 脚本与命令手册（含「为什么这么做」） |
+
+建议按 01→06 顺序阅读；只想快速复现可看 06 的一页速查。
 
 ## 构建与运行
 
@@ -89,6 +109,12 @@ NCNN Vulkan + OpenMP 可参考 `tools/prepare_android_sdks.sh` 构建。
 
 # ONNX Runtime
 ./build_android.sh onnx
+
+# TVM main（tvm-tirx / Relax + TIR 并行；需先按 docs/tvm_android_deployment/01~04 准备环境并编译模型）
+./build_android.sh tvm
+
+# TVM v0.19（Relay + GraphRuntime + NHWC，当前最快；需先按 docs/tvm_android_deployment/05 准备）
+./build_android.sh tvm019
 ```
 
 产物：
@@ -121,6 +147,8 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | MNN | ~44 ms | ~42 ms | 25.7–51.5 ms，约 8 个采样点 | 当前最快，库体积小 |
 | ONNX Runtime | ~63 ms | ~62 ms | 55.2–66.6 ms，约 6 个采样点 | 约为 MNN 的 1.5 倍 |
 | NCNN Vulkan + OpenMP | ~139 ms | ~132 ms | 101.0–204.6 ms，约 6 个单手采样点 | 小模型下仍慢于 MNN/ONNX；多手时还会明显变慢 |
+| TVM v0.19（Relay + GraphRuntime，NHWC） | ~116 ms | ~116 ms | 冷启动单手：palm≈67 / lm≈49 / emb+cls<1 ms；frame300 仍 116 ms（未见明显降频） | 经典 Relay + ARM 专用调度（NEON/并行/分块）+ NHWC 布局，比 main 分支快约 2.6x；详见 [05_v019_backend.md](docs/tvm_android_deployment/05_v019_backend.md) |
+| TVM main（tirx，已并行化） | ~310 ms | ~310 ms | 冷启动单手：palm≈150–200 / lm≈130–160 / emb+cls<1 ms；长时间运行会因降频升至 400–800 ms | TIR 层并行调度（kParallel + 线程池），较串行版快约 2x；详见 [TVM 部署文档](docs/tvm_android_deployment/04_verification.md) |
 
 NCNN 不同构建方式对比（同一设备）：
 

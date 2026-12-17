@@ -20,6 +20,8 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.util.Locale
 import kotlin.math.abs
@@ -84,6 +86,79 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var inited = false
+
+    /**
+     * TVM 后端把预编译产物放进 APK assets，首次启动拷贝到缓存目录后由 Native
+     * 侧按路径加载：
+     *  - tvm019：每个模型一个目录（graph.json / params.bin / <name>.so）
+     *  - tvm：   4 个独立 .so
+     * 其它后端模型内嵌在 libhand_gesture.so 中，这里返回 "embedded"。
+     */
+    private fun resolveHandModelDir(): String {
+        val names019 = try {
+            assets.list("tvm019") ?: emptyArray()
+        } catch (_: Exception) {
+            emptyArray()
+        }
+        if (names019.isNotEmpty()) {
+            val dir = File(cacheDir, "tvm019_models")
+            dir.deleteRecursively()
+            dir.mkdirs()
+            for (name in names019) {
+                try {
+                    copyAssetTree("tvm019/$name", File(dir, name))
+                } catch (e: Exception) {
+                    Log.e("HandGesture", "extract tvm019 model $name failed", e)
+                    return "embedded"
+                }
+            }
+            return dir.absolutePath
+        }
+
+        val names = try {
+            assets.list("tvm") ?: emptyArray()
+        } catch (_: Exception) {
+            emptyArray()
+        }
+        if (names.isEmpty()) return "embedded"
+        val dir = File(cacheDir, "tvm_models")
+        dir.mkdirs()
+        // 先清掉旧副本：APK 更新后缓存里的 .so 可能是旧版本（例如换了链接方式）。
+        dir.listFiles()?.forEach { it.delete() }
+        for (name in names.filter { it.endsWith(".so") }) {
+            val out = File(dir, name)
+            try {
+                assets.open("tvm/$name").use { input ->
+                    FileOutputStream(out).use { output -> input.copyTo(output) }
+                }
+            } catch (e: Exception) {
+                Log.e("HandGesture", "extract tvm model $name failed", e)
+                return "embedded"
+            }
+        }
+        return dir.absolutePath
+    }
+
+    /** 递归拷贝 assets 中的一个文件/目录。 */
+    private fun copyAssetTree(assetPath: String, outFile: File) {
+        val children = try {
+            assets.list(assetPath) ?: emptyArray()
+        } catch (_: Exception) {
+            emptyArray()
+        }
+        if (children.isEmpty()) {
+            outFile.parentFile?.mkdirs()
+            assets.open(assetPath).use { input ->
+                FileOutputStream(outFile).use { output -> input.copyTo(output) }
+            }
+        } else {
+            outFile.mkdirs()
+            for (child in children) {
+                copyAssetTree("$assetPath/$child", File(outFile, child))
+            }
+        }
+    }
+
     private fun initOnce() {
         if (inited) return
         inited = true
@@ -92,8 +167,9 @@ class MainActivity : AppCompatActivity() {
         handThread = HandlerThread("hand").also { it.start() }
         handHandler = Handler(handThread!!.looper)
         handHandler?.post {
-            handHandle = HandGestureNative.nativeInit("embedded", 2)
-            Log.i("HandGesture", "hand nativeInit handle=$handHandle")
+            val modelDir = resolveHandModelDir()
+            handHandle = HandGestureNative.nativeInit(modelDir, 2)
+            Log.i("HandGesture", "hand nativeInit handle=$handHandle modelDir=$modelDir")
             runOnUiThread { if (handHandle == 0L) handText.text = "hand init failed" }
         }
         openCamera()

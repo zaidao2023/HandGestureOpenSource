@@ -15,6 +15,20 @@
 | MNN | ~44 ms | ~42 ms | 单手，约 8 个采样点 |
 | ONNX Runtime | ~63 ms | ~62 ms | 单手，约 6 个采样点 |
 | NCNN Vulkan + OpenMP | ~139 ms | ~132 ms | 单手，约 6 个采样点；多手会明显变慢 |
+| TVM v0.19（Relay + GraphRuntime，NHWC） | ~116 ms | ~116 ms | 冷启动单手：palm≈67 / landmark≈49 / embedder+classifier<1 ms；frame300 仍 116 ms |
+| TVM main（tirx，已并行化） | ~310 ms | ~310 ms | 冷启动单手：palm≈150–200 / landmark≈130–160 / embedder+classifier<1 ms；长时间运行会因降频升到 400–800 ms |
+
+TVM 两行说明：
+- **v0.19**（`HG_BACKEND=tvm019`）：经典 Relay + GraphRuntime 路径，target 带
+  `-device=arm_cpu` 时启用 `topi/arm_cpu` 的 ARM 专用调度（NEON 向量化 +
+  并行 + 分块），并默认使用 NHWC 布局（真机 palm -32% / landmark -55%），
+  是当前最快的 TVM 形态，且未观察到明显降频。注意：布局类优化在主机
+  （x86 跑 arm_cpu 调度）上会得出相反结论，必须以真机为准。
+- **main/tirx**：默认 Relax 管线生成串行内核，需手工在 TIR 层加 `kParallel`
+  标注（由运行时线程池执行），较串行版快约 2x，但长跑会降频。
+
+详见 [TVM v0.19 后端说明](tvm_android_deployment/05_v019_backend.md) 与
+[main/tirx 部署文档](tvm_android_deployment/04_verification.md)。
 
 补充：NCNN 关闭 Vulkan/OpenMP 时约 180–187 ms；仅开 OpenMP 约 155 ms；
 Vulkan + OpenMP 约 139 ms 中位数。说明在这组小模型上，OpenMP 的收益比
