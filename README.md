@@ -93,6 +93,7 @@ NCNN Vulkan + OpenMP 可参考 `tools/prepare_android_sdks.sh` 构建。
 | [04_verification.md](docs/tvm_android_deployment/04_verification.md) | 构建、真机验证、性能优化（含 TIR 并行） |
 | [05_v019_backend.md](docs/tvm_android_deployment/05_v019_backend.md) | v0.19（Relay + GraphRuntime + NHWC）后端实测 |
 | [06_scripts_and_commands.md](docs/tvm_android_deployment/06_scripts_and_commands.md) | 脚本与命令手册（含「为什么这么做」） |
+| [07_tflite_direct_source.md](docs/tvm_android_deployment/07_tflite_direct_source.md) | 附：TFLite 直读实验（`--source tflite`），结论：可行但不更快 |
 
 建议按 01→06 顺序阅读；只想快速复现可看 06 的一页速查。
 

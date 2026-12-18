@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""用 TVM 把 4 个 ONNX 模型编译为 Android arm64 可部署的 .so（Relax VM 可执行体）。
+"""用 TVM（main/tvm-tirx，Relax VM）把 4 个手势模型编译为 Android arm64 可部署的 .so。
+
+支持两种模型来源：
+
+    --source onnx     （默认）读取 models/onnx/*.onnx，走 relax.frontend.onnx
+    --source tflite           读取原始 *.tflite，走 relax.frontend.tflite
+                               （免去 tflite2onnx 转换；目录可用环境变量
+                                TFLITE_DIR 覆盖，默认 ../HandGestureProject/models/tflite）
 
 用法（在 WSL2 中，需要已构建的 TVM 与 NDK 交叉编译工具链）：
 
     export PYTHONPATH="<tvm>/python:<tvm>/3rdparty/tvm-tirx/python:<tvm>/3rdparty/tvm-tirx/3rdparty/tvm-ffi/python"
     export LD_LIBRARY_PATH="<tvm>/build-llvm/lib:$LD_LIBRARY_PATH"
-    export TVM_TIRX_NDK_CC=<ndk>/bin/aarch64-linux-android-g++   # 或 NDK 的 clang++
-    python3 tools/compile_tvm_models.py [--check]
+    export TVM_LIBRARY_PATH="<tvm>/build-llvm/lib"
+    export TVM_TIRX_NDK_CC=<ndk>/bin/aarch64-linux-android24-clang++
+    python3 tools/compile_tvm_models.py [--check] [--source onnx|tflite]
 
-    --check  只做 ONNX 导入验证（快速门槛），不编译、不导出。
+    --check  只做导入验证（快速门槛），不编译、不导出。
 
-产物：models/tvm/<name>.so；App 端由 Relax 虚拟机加载并调用入口 "main"。
+产物：models/tvm/<name>.so（onnx）或 models/tvm-tflite/<name>.so（tflite）；
+App 端由 Relax 虚拟机加载并调用入口 "main"。
 原理与命令说明见 docs/tvm_android_deployment/02_model_compilation.md。
 """
 
@@ -23,28 +32,56 @@ from pathlib import Path
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 ONNX_DIR = MODELS_DIR / "onnx"
-TVM_DIR = MODELS_DIR / "tvm"
+TFLITE_DIR = Path(
+    os.environ.get(
+        "TFLITE_DIR",
+        Path(__file__).resolve().parent.parent.parent
+        / "HandGestureProject"
+        / "models"
+        / "tflite",
+    )
+)
 
 TARGET_CFG = {"kind": "llvm", "mtriple": "arm64-linux-android"}
 
-# 模型名 -> (ONNX 文件, 输入 shape_dict)，shape 与模型真实输入一致
-MODEL_SPECS = {
-    "hand_detector": (
-        "hand_detector.onnx",
-        {"input_1": [1, 3, 192, 192]},
-    ),
-    "hand_landmarks_detector": (
-        "hand_landmarks_detector.onnx",
-        {"input_1": [1, 3, 224, 224]},
-    ),
-    "gesture_embedder_torch": (
-        "gesture_embedder_torch.onnx",
-        {"hand": [1, 21, 3], "handedness": [1, 1]},
-    ),
-    "canned_gesture_classifier": (
-        "canned_gesture_classifier.onnx",
-        {"hand_embedding": [1, 128]},
-    ),
+# 每个来源的模型规格：名字 -> (文件名, 输入 shape_dict)
+SOURCE_SPECS = {
+    "onnx": {
+        "hand_detector": ("hand_detector.onnx", {"input_1": [1, 3, 192, 192]}),
+        "hand_landmarks_detector": (
+            "hand_landmarks_detector.onnx",
+            {"input_1": [1, 3, 224, 224]},
+        ),
+        "gesture_embedder_torch": (
+            "gesture_embedder_torch.onnx",
+            {"hand": [1, 21, 3], "handedness": [1, 1]},
+        ),
+        "canned_gesture_classifier": (
+            "canned_gesture_classifier.onnx",
+            {"hand_embedding": [1, 128]},
+        ),
+    },
+    # 注意：TFLite 原版的 embedder 是 3 输入（比 ONNX 版多一个 world_hand）
+    "tflite": {
+        "hand_detector": ("hand_detector.tflite", {"input_1": [1, 192, 192, 3]}),
+        "hand_landmarks_detector": (
+            "hand_landmarks_detector.tflite",
+            {"input_1": [1, 224, 224, 3]},
+        ),
+        "gesture_embedder_torch": (
+            "gesture_embedder.tflite",
+            {"hand": [1, 21, 3], "handedness": [1, 1], "world_hand": [1, 21, 3]},
+        ),
+        "canned_gesture_classifier": (
+            "canned_gesture_classifier.tflite",
+            {"hand_embedding": [1, 128]},
+        ),
+    },
+}
+
+OUT_DIRS = {
+    "onnx": MODELS_DIR / "tvm",
+    "tflite": MODELS_DIR / "tvm-tflite",
 }
 
 
@@ -52,7 +89,6 @@ def load_tvm():
     try:
         import tvm
         import tvm_tirx
-        from tvm.relax.frontend.onnx import from_onnx
     except ImportError as exc:
         sys.exit(
             "无法导入 tvm。请确认已设置 PYTHONPATH 与 LD_LIBRARY_PATH，"
@@ -60,7 +96,26 @@ def load_tvm():
             f"  {exc}"
         )
     target = tvm_tirx.target.Target(TARGET_CFG)
-    return tvm, from_onnx, target
+    return tvm, target
+
+
+def import_onnx(path, shape_dict):
+    import onnx
+    from tvm.relax.frontend.onnx import from_onnx
+
+    model = onnx.load(str(path))
+    model = preprocess_onnx(model)
+    return from_onnx(model, shape_dict=shape_dict, dtype_dict="float32")
+
+
+def import_tflite(path, shape_dict):
+    import tflite
+    from tvm.relax.frontend.tflite import from_tflite
+
+    buf = open(str(path), "rb").read()
+    model = tflite.Model.GetRootAsModel(buf, 0)
+    dtype_dict = {k: "float32" for k in shape_dict}
+    return from_tflite(model, shape_dict=shape_dict, dtype_dict=dtype_dict)
 
 
 def preprocess_onnx(model):
@@ -123,17 +178,23 @@ def _fold_slice_bounds(model):
                     node.input[k] = rename[node.input[k]]
 
 
-def compile_one(name, onnx_file, shape_dict, tvm, from_onnx, target):
-    import onnx
+def compile_one(name, source, tvm, target, check_only=False):
+    import onnx  # noqa: F401  (确保 onnx 可用)
 
-    onnx_path = ONNX_DIR / onnx_file
-    if not onnx_path.exists():
-        sys.exit(f"[{name}] 找不到 ONNX 文件: {onnx_path}")
-    model = onnx.load(str(onnx_path))
-    model = preprocess_onnx(model)
+    filename, shape_dict = SOURCE_SPECS[source][name]
+    base_dir = ONNX_DIR if source == "onnx" else TFLITE_DIR
+    path = base_dir / filename
+    if not path.exists():
+        sys.exit(f"[{name}] 找不到模型文件: {path}")
 
-    mod = from_onnx(model, shape_dict=shape_dict, dtype_dict="float32")
-    print(f"[{name}] from_onnx 成功")
+    if source == "onnx":
+        mod = import_onnx(path, shape_dict)
+    else:
+        mod = import_tflite(path, shape_dict)
+    print(f"[{name}] 导入成功（{source}）")
+
+    if check_only:
+        return
 
     # 先跑默认 Relax 管线，再插入并行标注，最后让 TIR 管线照常降级。
     mod = tvm.relax.pipeline.default_build_pipeline(target=target)(mod)
@@ -142,7 +203,9 @@ def compile_one(name, onnx_file, shape_dict, tvm, from_onnx, target):
         print(f"[{name}] 并行化内核数: {n_par}")
 
     ex = tvm.compile(mod, target, relax_pipeline=None, tir_pipeline="default")
-    out_path = TVM_DIR / f"{name}.so"
+    out_dir = OUT_DIRS[source]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{name}.so"
     ex.export_library(str(out_path), fcompile=_ndk_create_shared(),
                       addons=_tvm_runtime_addons())
     size_mb = out_path.stat().st_size / 1024 / 1024
@@ -234,24 +297,20 @@ def _ndk_create_shared():
 
 def main():
     parser = argparse.ArgumentParser(description="编译 4 个手势模型为 Android TVM .so")
-    parser.add_argument("--check", action="store_true", help="只验证 ONNX 导入，不编译导出")
+    parser.add_argument("--check", action="store_true", help="只验证模型导入")
+    parser.add_argument("--source", choices=["onnx", "tflite"], default="onnx",
+                        help="模型来源：onnx（默认）或 tflite")
     args = parser.parse_args()
 
-    tvm, from_onnx, target = load_tvm()
-    print(f"TVM 版本: {tvm.__version__}")
+    tvm, target = load_tvm()
+    print(f"TVM 版本: {tvm.__version__}  来源: {args.source}")
+    print(f"TFLite 目录: {TFLITE_DIR}" if args.source == "tflite" else
+          f"ONNX 目录: {ONNX_DIR}")
 
-    TVM_DIR.mkdir(parents=True, exist_ok=True)
-    for name, (onnx_file, shape_dict) in MODEL_SPECS.items():
-        print(f"\n=== {name} ({onnx_file}) ===")
-        if args.check:
-            import onnx
-
-            model = onnx.load(str(ONNX_DIR / onnx_file))
-            model = preprocess_onnx(model)
-            from_onnx(model, shape_dict=shape_dict, dtype_dict="float32")
-            print(f"[{name}] ONNX 导入验证通过")
-        else:
-            compile_one(name, onnx_file, shape_dict, tvm, from_onnx, target)
+    OUT_DIRS[args.source].mkdir(parents=True, exist_ok=True)
+    for name in SOURCE_SPECS[args.source]:
+        print(f"\n=== {name} ===")
+        compile_one(name, args.source, tvm, target, check_only=args.check)
 
     print("\n全部完成。")
 
