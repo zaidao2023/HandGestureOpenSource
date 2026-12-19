@@ -57,7 +57,7 @@
 | E2 | 换 TFLite 来源后真机满屏假手掌、标签长期 `None` | **输入布局不匹配**：App 送平面 CHW，两个后端规格表写死 NCHW，而 TFLite 模型输入是 NHWC；`GraphExecutor::SetInput` 拷贝路径**不校验形状**，静默灌入错位数据 | 编译前 `to_nchw_input()` 把输入改写为 NCHW 并在图首插 `transpose`（仅 v0.19 脚本已修，见 `07`） |
 | E3 | 布局/调度类改动，主机结论与真机相反（NHWC 主机慢 48%，真机快 44%） | 主机是 x86 跑 arm_cpu 调度，不代表 ARM 真机 | 这类改动一律真机 A/B |
 | E4 | 换了 assets 但装的还是旧模型 | Gradle 不感知 `assets/` 变化 | `gradlew assembleDebug --rerun-tasks` |
-| E5 | 整帧 ~115 ms，怎么调都下不去 | `ConvertLayout` 把所有 conv2d 设成 `HWIO`，而 arm_cpu 的 NEON depthwise 调度只在 `HWOI` 时启用；44 个 depthwise conv 全走通用循环 | 编译时把 depthwise 权重转置成 `HWOI`（`fix_depthwise_hwoi`，默认开启）→ 整帧 ~50 ms |
+| E5 | 整帧 ~115 ms，怎么调都下不去 | `ConvertLayout` 把所有 conv2d 设成 `HWIO`，而 arm_cpu 的 NEON depthwise 调度只在 `HWOI` 时启用；44 个 depthwise conv 全走通用循环 | 编译时把 depthwise 权重转置成 `HWOI`（`fix_depthwise_hwoi`，默认开启）→ 整帧 ~50 ms（再叠加 E7 后 ~40–48 ms） |
 | E6 | 想靠加线程提速，结果越加越慢 | 真机是大小核 + 小张量，`parallel_for` 开销超过收益；主机「8 线程最优」的结论不适用 | 固定 **2 线程**（`--ei threads 2`）；1 线程 ~260 ms、4 线程 ~130–156 ms |
 | E7 | 整帧 ~50 ms，`layout_transform` 占 12.6% | `nn.bias_add` 在 TVM v0.19 里没有 `FInferCorrectLayout`，ConvertLayout 转不了它，每个 `conv+bias_add` 对产生两次转置（共 126 个） | 应用 `tools/patches/tvm-v019-bias-add-layout.patch` 并重编 TVM；编译配置里补 `nn.bias_add`/`nn.prelu`/`image.resize2d` → palm 转置 97→64、landmark→1，整帧 ~40–48 ms |
 

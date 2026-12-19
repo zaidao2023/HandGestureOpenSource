@@ -115,7 +115,7 @@ NCNN Vulkan + OpenMP 可参考 `tools/prepare_android_sdks.sh` 构建。
 # TVM main（tvm-tirx / Relax + TIR 并行；需先按 docs/tvm_android_deployment/01~04 准备环境并编译模型）
 ./build_android.sh tvm
 
-# TVM v0.19（Relay + GraphRuntime + NHWC，当前最快；需先按 docs/tvm_android_deployment/05 准备）
+# TVM v0.19（Relay + GraphRuntime + NHWC + depthwise HWOI + 精简 layout，当前最快；需先按 docs/tvm_android_deployment/05 准备）
 ./build_android.sh tvm019
 ```
 

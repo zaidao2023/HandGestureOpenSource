@@ -190,6 +190,10 @@ python3 tools/compile_tvm_models_v019.py --check
 - 默认 `--depthwise-hwoi`：把 depthwise 的 kernel layout 从 `HWIO` 改成 `HWOI`，
   启用 NEON 深度卷积调度。**这是最大的一次收益：整帧 ~115 ms → ~50 ms**，
   且主机对拍 maxdiff = 0（语义不变）。
+- `ConvertLayout` 配置还包含 `nn.prelu` / `nn.bias_add` / `image.resize2d`：
+  `nn.bias_add` 需要 TVM 侧补丁（`tools/patches/tvm-v019-bias-add-layout.patch`）
+  才有布局推断，否则每个 `conv+bias_add` 对会产生两次转置。补上后 palm 的
+  layout_transform 从 97 降到 64、landmark 降到 1，整帧进一步到 **~40–48 ms**。
 
 **意义**：v0.19 路线产物来源；`models/tvm-v019/<name>/` 进 App assets。
 
@@ -216,7 +220,7 @@ adb shell am start -n com.example.handgesture/.MainActivity --ei threads 2
 | 线程数 | 整帧（稳态） |
 |---:|---:|
 | 1 | ~260 ms |
-| **2** | **~115 ms** |
+| **2** | **~40–48 ms**（depthwise HWOI + 精简 layout 后） |
 | 4 | ~130–156 ms |
 | 8 | 更差（冷启动 palm 129–194 ms） |
 
