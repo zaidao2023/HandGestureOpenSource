@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile private var gestureBusy = false
     @Volatile private var gestureEnabled = false
+    private var frameCount = 0
     private var gestureLogCount = 0
     private val gestureLabels = arrayOf(
         "None", "Closed_Fist", "Open_Palm", "Pointing_Up",
@@ -168,8 +169,14 @@ class MainActivity : AppCompatActivity() {
         handHandler = Handler(handThread!!.looper)
         handHandler?.post {
             val modelDir = resolveHandModelDir()
-            handHandle = HandGestureNative.nativeInit(modelDir, 2)
-            Log.i("HandGesture", "hand nativeInit handle=$handHandle modelDir=$modelDir")
+            // 线程数可由 intent 覆盖，便于真机 A/B：
+            //   adb shell am start -n com.example.handgesture/.MainActivity --ei threads 4
+            // 两个后端的甜点不同（真机实测）：v0.19 的 arm_cpu 调度 2 线程最优，
+            // tirx 的 TIR 并行粒度粗，8 线程更快。
+            val defaultThreads = if (HandGestureNative.nativeBackendName() == "tvm") 8 else 2
+            val threads = intent.getIntExtra("threads", defaultThreads)
+            handHandle = HandGestureNative.nativeInit(modelDir, threads)
+            Log.i("HandGesture", "hand nativeInit handle=$handHandle threads=$threads modelDir=$modelDir")
             runOnUiThread { if (handHandle == 0L) handText.text = "hand init failed" }
         }
         openCamera()
@@ -292,11 +299,13 @@ class MainActivity : AppCompatActivity() {
             rgba.clear(); rgb.clear()
 
             val yp = img.planes[0]; val up = img.planes[1]; val vp = img.planes[2]
+            val tConv0 = System.nanoTime()
             val dims = HandGestureNative.nativeConvertNv21(
                 0L, yp.buffer, up.buffer, vp.buffer, w, h,
                 yp.rowStride, yp.pixelStride, up.rowStride, up.pixelStride,
                 vp.rowStride, vp.pixelStride, sensorOrientation, rgba, rgb
             )
+            val convMs = (System.nanoTime() - tConv0) / 1e6
             val dimW = dims[0]; val dimH = dims[1]
             if (dimW <= 0 || dimH <= 0) return
             if (dimW != outW || dimH != outH) {
@@ -307,8 +316,13 @@ class MainActivity : AppCompatActivity() {
             val bmp = if (useA) bmpA!! else bmpB!!
             useA = !useA
             rgba.position(0); rgba.limit(outW * outH * 4)
+            val tCopy0 = System.nanoTime()
             bmp.copyPixelsFromBuffer(rgba)
+            val copyMs = (System.nanoTime() - tCopy0) / 1e6
             previewCanvas.post { previewCanvas.setFrame(bmp) }
+            if (++frameCount % 60 == 0) {
+                Log.i("HandGesture", "preprocess conv=${"%.1f".format(convMs)}ms copy=${"%.1f".format(copyMs)}ms ${outW}x${outH}")
+            }
 
             if (gestureEnabled && handHandle != 0L && !gestureBusy) {
                 val need = outW * outH * 3

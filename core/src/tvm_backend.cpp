@@ -3,6 +3,8 @@
 #include <tvm/ffi/tvm_ffi.h>
 #include <tvm/ffi/extra/module.h>
 
+#include <runtime/threading_backend.h>
+
 #include <dlfcn.h>
 
 #ifdef __ANDROID__
@@ -97,6 +99,15 @@ TvmBackend::TvmBackend(const std::string& log_id)
     : logId_(log_id), impl_(new Impl()) {}
 
 TvmBackend::~TvmBackend() = default;
+
+void TvmBackend::setIntraOpThreads(int n) {
+    intraOpThreads_ = n;
+    // TIR 并行内核走运行时线程池；不设置时默认用 MaxConcurrency()（=CPU 核数），
+    // 在本机大小核上 8 线程反而比 2 线程慢，必须显式压到 2。
+    if (n > 0) {
+        tvm::runtime::threading::SetMaxConcurrency(n);
+    }
+}
 
 bool TvmBackend::loadSpec(const std::string& model_path) {
     std::vector<std::vector<int64_t>> in, out;

@@ -8,6 +8,7 @@ object HandGestureNative {
     }
 
     external fun nativeInit(modelDir: String, threads: Int): Long
+    external fun nativeBackendName(): String
     external fun nativeConvertNv21(
         handle: Long,
         y: ByteBuffer, u: ByteBuffer, v: ByteBuffer,

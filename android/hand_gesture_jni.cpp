@@ -35,6 +35,12 @@ inline jbyte Clamp8(float v) {
 
 }  // namespace
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_handgesture_HandGestureNative_nativeBackendName(JNIEnv* env, jobject) {
+    const char* name = hg_backend_name();
+    return env->NewStringUTF(name != nullptr ? name : "");
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_example_handgesture_HandGestureNative_nativeInit(JNIEnv* env, jobject,
                                                             jstring modelDir,
@@ -191,7 +197,7 @@ Java_com_example_handgesture_HandGestureNative_nativeProcess(JNIEnv* env, jobjec
 
     // 调试验证用：定期输出分段耗时；检测到手势时输出标签与分数。
     static int sFrameCount = 0;
-    if (sFrameCount < 3 || (sFrameCount % 300) == 0) {
+    if (sFrameCount < 3 || (sFrameCount % 60) == 0) {
         LOGI("frame %d palms=%d marks=%d results=%d | palm=%.1f lm=%.1f emb=%.1f cls=%.1f total=%.1f ms",
              sFrameCount, frame.num_palms, frame.num_marks, frame.num_results,
              frame.timing.palm_ms, frame.timing.landmark_ms,

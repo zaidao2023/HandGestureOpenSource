@@ -261,8 +261,11 @@ def parallelize_module(mod, log=print):
             sch = tvm.s_tir.Schedule(f)
             text = f.script(show_meta=False)
             blocks = re.findall(r'with Ts\.sblock\("([^"]+)"\)', text)
+            # 注意：池化的块名是 "pool_max"（不是 "max_pool"），只匹配前者会
+            # 让 4 个 max_pool 内核被静默跳过。
             target_block = next(
-                (b for b in blocks if "conv2d" in b or "max_pool" in b), None)
+                (b for b in blocks
+                 if "conv2d" in b or "max_pool" in b or "pool_max" in b), None)
             if target_block is None:
                 continue
             loops = sch.get_loops(sch.get_sblock(target_block))

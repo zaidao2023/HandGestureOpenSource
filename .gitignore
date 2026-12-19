@@ -20,9 +20,15 @@ __pycache__/
 
 # TVM 部署产物（可由 tools/compile_tvm_models*.py 重新生成，体积大）
 models/tvm/
+models/tvm-tflite/
 models/tvm-v019/
 models/tvm-v019-nhwc/
+models/tvm-v019-tflite/
 android/app/src/main/assets/
+
+# 主机侧脚本的产物（可随时重新生成）
+tools/host/v019_host_models/
+tools/host/bench2
 
 # 编辑器配置
 .vscode/

@@ -1,0 +1,44 @@
+diff --git a/src/relay/op/nn/nn.cc b/src/relay/op/nn/nn.cc
+index ccc9734855..fd1b4f019a 100644
+--- a/src/relay/op/nn/nn.cc
++++ b/src/relay/op/nn/nn.cc
+@@ -83,6 +83,31 @@ Expr MakeBiasAdd(Expr data, Expr bias, int axis) {
+   return Call(op, {data, bias}, Attrs(attrs), {});
+ }
+ 
++
++InferCorrectLayoutOutput BiasAddInferCorrectLayout(const Attrs& attrs,
++                                                   const Array<Layout>& new_in_layouts,
++                                                   const Array<Layout>& old_in_layouts,
++                                                   const Array<tvm::relay::Type>& old_in_types) {
++  ICHECK_EQ(old_in_layouts.size(), 2U);
++  ICHECK_EQ(old_in_types.size(), 2U);
++
++  Layout data_layout;
++  if (new_in_layouts.defined()) {
++    data_layout = new_in_layouts[0];
++  } else if (old_in_layouts[0].defined()) {
++    data_layout = old_in_layouts[0];
++  }
++  if (!data_layout.defined()) {
++    return InferCorrectLayoutOutput({data_layout, Layout("C")}, {data_layout}, attrs);
++  }
++
++  auto param = make_object<BiasAddAttrs>(*attrs.as<BiasAddAttrs>());
++  // 通道轴随布局变化：NCHW -> 1，NHWC -> 3
++  int axis = data_layout.IndexOf(LayoutAxis::Get("C"));
++  if (axis >= 0) param->axis = axis;
++  return InferCorrectLayoutOutput({data_layout, Layout("C")}, {data_layout}, Attrs(param));
++}
++
+ TVM_REGISTER_GLOBAL("relay.op.nn._make.bias_add").set_body_typed(MakeBiasAdd);
+ 
+ RELAY_REGISTER_OP("nn.bias_add")
+@@ -95,6 +120,7 @@ RELAY_REGISTER_OP("nn.bias_add")
+     .add_argument("bias", "1D Tensor", "Bias.")
+     .set_support_level(1)
+     .add_type_rel("BiasAdd", BiasAddRel)
++    .set_attr<FInferCorrectLayout>("FInferCorrectLayout", BiasAddInferCorrectLayout)
+     .set_attr<TOpPattern>("TOpPattern", kBroadcast)
+     .set_attr<FTVMCompute>("FTVMCompute", [](const Attrs& attrs, const Array<te::Tensor>& inputs,
+                                              const Type& out_type) {

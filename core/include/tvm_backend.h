@@ -45,7 +45,7 @@ public:
     i32_t forwardMulti(const std::vector<std::vector<f32_t>>& ins,
                        std::vector<std::vector<f32_t>>& out);
 
-    void setIntraOpThreads(int n) { intraOpThreads_ = n; }
+    void setIntraOpThreads(int n);
 
     double lastRunMs() const { return lastRunMs_; }
 

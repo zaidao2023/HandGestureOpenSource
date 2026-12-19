@@ -31,17 +31,28 @@ cp "$OUT/lib/"*.so "$JNI_DIR/"
 # to the app cache directory at runtime (see MainActivity.kt).
 if [[ "$BACKEND" == "tvm" ]]; then
   ASSETS_DIR="$ROOT/app/src/main/assets/tvm"
+  # 清掉另一套后端留下的 assets：MainActivity 优先找 tvm019，残留会让
+  # tirx 后端拿到 v0.19 的模型目录，初始化直接失败/卡住。
+  rm -rf "$ROOT/app/src/main/assets/tvm019"
   mkdir -p "$ASSETS_DIR"
   rm -f "$ASSETS_DIR/"*.so
   cp "$ROOT/../models/tvm/"*.so "$ASSETS_DIR/"
   echo "TVM model assets: $ASSETS_DIR"
 elif [[ "$BACKEND" == "tvm019" ]]; then
   # TVM v0.19：每个模型一个目录（graph.json / params.bin / <name>.so）
+  # 可用 TVM019_MODEL_DIR 切换产物来源（默认 models/tvm-v019，即 ONNX 来源；
+  # 设成 models/tvm-v019-tflite 可对照 TFLite 直读来源）。
   ASSETS_DIR="$ROOT/app/src/main/assets/tvm019"
+  rm -rf "$ROOT/app/src/main/assets/tvm"
+  MODEL_DIR="${TVM019_MODEL_DIR:-models/tvm-v019}"
+  case "$MODEL_DIR" in
+    /*) ;;
+    *) MODEL_DIR="$ROOT/../$MODEL_DIR" ;;
+  esac
   mkdir -p "$ASSETS_DIR"
   rm -rf "$ASSETS_DIR"/*
-  cp -r "$ROOT/../models/tvm-v019/"* "$ASSETS_DIR/"
-  echo "TVM v0.19 model assets: $ASSETS_DIR"
+  cp -r "$MODEL_DIR/"* "$ASSETS_DIR/"
+  echo "TVM v0.19 model assets: $ASSETS_DIR (from $MODEL_DIR)"
 fi
 
 if [[ "${SKIP_GRADLE:-0}" == "1" ]]; then
