@@ -12,10 +12,10 @@
 
 | 后端 | 中位数 | 均值 | 样本情况 |
 |---|---:|---:|---|
+| **TVM v0.19（Relay + GraphRuntime，NHWC + depthwise HWOI + 精简 layout）** | **~43 ms** | **~43 ms** | 38.2–48.5 ms，约 6 个单手采样点；palm≈22–29 / landmark≈17–20 / embedder+classifier<1 ms；持续 ~90 s 后才开始热降频 |
 | MNN | ~44 ms | ~42 ms | 单手，约 8 个采样点 |
 | ONNX Runtime | ~63 ms | ~62 ms | 单手，约 6 个采样点 |
 | NCNN Vulkan + OpenMP | ~139 ms | ~132 ms | 单手，约 6 个采样点；多手会明显变慢 |
-| TVM v0.19（Relay + GraphRuntime，NHWC + depthwise HWOI + 精简 layout） | **~40–48 ms** | **~40–48 ms** | 单手：palm≈22–29 / landmark≈17–20 / embedder+classifier<1 ms；持续 ~90 s 后才开始热降频 |
 | TVM main（tirx，已并行化） | ~200–305 ms | ~200–305 ms | 冷启动单手：palm≈100–200 / landmark≈100–160 / embedder+classifier<1 ms；长时间运行会因降频升到 400–900 ms |
 
 TVM 两行说明：
