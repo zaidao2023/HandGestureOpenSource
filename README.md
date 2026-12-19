@@ -94,6 +94,7 @@ NCNN Vulkan + OpenMP 可参考 `tools/prepare_android_sdks.sh` 构建。
 | [05_v019_backend.md](docs/tvm_android_deployment/05_v019_backend.md) | v0.19（Relay + GraphRuntime + NHWC）后端实测 |
 | [06_scripts_and_commands.md](docs/tvm_android_deployment/06_scripts_and_commands.md) | 脚本与命令手册（含「为什么这么做」） |
 | [07_tflite_direct_source.md](docs/tvm_android_deployment/07_tflite_direct_source.md) | 附：TFLite 直读实验（`--source tflite`），结论：可行但不更快 |
+| [08_pitfalls.md](docs/tvm_android_deployment/08_pitfalls.md) | **踩坑清单**：全程问题现象 / 根因 / 解法，排障先查这份 |
 
 建议按 01→06 顺序阅读；只想快速复现可看 06 的一页速查。
 
@@ -148,8 +149,8 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | MNN | ~44 ms | ~42 ms | 25.7–51.5 ms，约 8 个采样点 | 当前最快，库体积小 |
 | ONNX Runtime | ~63 ms | ~62 ms | 55.2–66.6 ms，约 6 个采样点 | 约为 MNN 的 1.5 倍 |
 | NCNN Vulkan + OpenMP | ~139 ms | ~132 ms | 101.0–204.6 ms，约 6 个单手采样点 | 小模型下仍慢于 MNN/ONNX；多手时还会明显变慢 |
-| TVM v0.19（Relay + GraphRuntime，NHWC） | ~116 ms | ~116 ms | 冷启动单手：palm≈67 / lm≈49 / emb+cls<1 ms；frame300 仍 116 ms（未见明显降频） | 经典 Relay + ARM 专用调度（NEON/并行/分块）+ NHWC 布局，比 main 分支快约 2.6x；详见 [05_v019_backend.md](docs/tvm_android_deployment/05_v019_backend.md) |
-| TVM main（tirx，已并行化） | ~310 ms | ~310 ms | 冷启动单手：palm≈150–200 / lm≈130–160 / emb+cls<1 ms；长时间运行会因降频升至 400–800 ms | TIR 层并行调度（kParallel + 线程池），较串行版快约 2x；详见 [TVM 部署文档](docs/tvm_android_deployment/04_verification.md) |
+| TVM v0.19（Relay + GraphRuntime，NHWC + depthwise HWOI + 精简 layout） | **~40–48 ms** | **~40–48 ms** | 单手：palm≈22–29 / lm≈17–20 / emb+cls<1 ms；持续 ~90 s 后才开始热降频 | 经典 Relay + ARM 专用调度（NEON/并行/分块）+ NHWC 布局 + depthwise 走 NEON 路径（HWOI）+ 精简 layout_transform（补 bias_add 布局推断），已与 MNN 同一量级；详见 [05_v019_backend.md](docs/tvm_android_deployment/05_v019_backend.md) |
+| TVM main（tirx，已并行化） | ~200–305 ms | ~200–305 ms | 冷启动单手：palm≈100–200 / lm≈100–160 / emb+cls<1 ms；长时间运行会因降频升至 400–900 ms | TIR 层并行调度（kParallel + 线程池），较串行版快约 2x；8 线程比 2 线程快；详见 [TVM 部署文档](docs/tvm_android_deployment/04_verification.md) |
 
 NCNN 不同构建方式对比（同一设备）：
 
